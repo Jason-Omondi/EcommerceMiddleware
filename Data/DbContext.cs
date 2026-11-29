@@ -13,6 +13,7 @@ public class EcommerceDbContext : IdentityDbContext<User>
     public DbSet<Order> Orders { get; set; }
     public DbSet<OrderItem> OrderItems { get; set; }
     public DbSet<Payment> Payments { get; set; }
+    public DbSet<RefreshToken> RefreshTokens { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -50,6 +51,18 @@ public class EcommerceDbContext : IdentityDbContext<User>
 
         modelBuilder.Entity<ConditionPrice>().HasNoKey();
         modelBuilder.Entity<SourceData>().HasNoKey();
+
+        modelBuilder.Entity<RefreshToken>(rt =>
+        {
+            rt.Property(t => t.TokenHash).HasMaxLength(64).IsRequired();
+            rt.HasIndex(t => t.TokenHash).IsUnique();
+            rt.Property(t => t.ReplacedByTokenHash).HasMaxLength(64);
+            rt.Ignore(t => t.IsActive);
+            rt.HasOne(t => t.User)
+              .WithMany()
+              .HasForeignKey(t => t.UserId)
+              .OnDelete(DeleteBehavior.Cascade);
+        });
 
 
         base.OnModelCreating(modelBuilder);

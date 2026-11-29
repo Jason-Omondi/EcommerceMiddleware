@@ -18,12 +18,16 @@ namespace EcommerceMiddleware.Controllers.ProductsController
         private readonly EcommerceDbContext _context;
         private readonly IDistributedCache _cache;
         private readonly IConfiguration _configuration;
+        private readonly ILogger<ProductsController> _logger;
+        private readonly IHttpClientFactory _httpClientFactory;
 
-        public ProductsController(EcommerceDbContext context, IDistributedCache cache, IConfiguration configuration)
+        public ProductsController(EcommerceDbContext context, IDistributedCache cache, IConfiguration configuration, ILogger<ProductsController> logger, IHttpClientFactory httpClientFactory)
         {
             _context = context;
             _cache = cache;
             _configuration = configuration;
+            _logger = logger;
+            _httpClientFactory = httpClientFactory;
         }
 
 
@@ -38,17 +42,18 @@ namespace EcommerceMiddleware.Controllers.ProductsController
                 return Ok(new DefaultConfigs.DefaultResponse(
                     status: DefaultConfigs.STATUS_SUCCESS,
                     message: "Products retrieved successfully",
-                    return_token: HttpContext.Request.Headers["Authorization"].ToString().Replace("Bearer ", ""),
+                    return_token: null, // never echo the caller's bearer token back in the body
                     data: products,
                     res: true
                 ));
             }
             catch (Exception ex)
             {
+                _logger.LogError(ex, "Error retrieving products from vendor APIs");
                 return StatusCode(500, new DefaultConfigs.DefaultResponse(
                     status: DefaultConfigs.STATUS_FAIL,
-                    message: "Error retrieving products: " + ex.Message,
-                    return_token: HttpContext.Request.Headers["Authorization"].ToString().Replace("Bearer ", ""),
+                    message: "Error retrieving products.",
+                    return_token: null,
                     data: null,
                     res: false
                 ));
@@ -56,19 +61,36 @@ namespace EcommerceMiddleware.Controllers.ProductsController
         }
 
 
-
+        [AllowAnonymous]
         [HttpGet("{id}")]
-        public async Task<ActionResult<Product>> GetProductById(int id)
+        public async Task<ActionResult<Product>> GetProductById(int id, string vendor)
         {
-            var products = await GetCachedProducts("vendor_products", FetchAllProductsFromVendorApi);
+            var products = await GetCachedProducts("vendor_products", FetchAllProductsFromVendorApi);            
 
-            var product = products.FirstOrDefault(p => int.Parse(p.ProductId) == id);
+            // String compare: int.Parse threw (500) on any non-numeric vendor id, e.g. eBay epids.
+            var product = products.FirstOrDefault(p => p.ProductId == id.ToString() && p.DataSource == vendor);
             if (product == null)
             {
-                return NotFound();
+                return NotFound( 
+                     new DefaultConfigs.DefaultResponse(
+                    status: DefaultConfigs.STATUS_FAIL,
+                    message: "Error retrieving products: ",
+                    return_token: null,
+                    data: null,
+                    res: false
+                )
+                    );
             }
 
-            return Ok(product);
+            return Ok(
+                new DefaultConfigs.DefaultResponse(
+                    status: DefaultConfigs.STATUS_SUCCESS,
+                    message: "Product retrieved successfully",
+                    return_token: null,
+                    data: product,
+                    res: true
+                )
+                );
         }
 
         private async Task<List<Product>> GetCachedProducts(string cacheKey, Func<Task<List<Product>>> fetchProductsFunc)
@@ -99,12 +121,86 @@ namespace EcommerceMiddleware.Controllers.ProductsController
             return fakeStoreProducts
                 .Concat(dummyJsonProducts).
                 ToList();
-               // Concat(ebayResponse.MerchandisedProducts).ToList();
+            // Concat(ebayResponse.MerchandisedProducts).ToList();
         }
+
+        //private async Task<List<Product>> FetchAllProductsFromVendorApi()
+        //{
+        //    var products = new List<Product>();
+
+        //    try
+        //    {
+        //        var fakeStoreProductsTask = FetchProductsFromFakeStoreVendorApi();
+        //        var dummyJsonProductsTask = FetchProductsFromDummyJsonApi();
+        //        var ebayResponseTask = FetchProductsFromEbay();
+
+        //        // Wait for all tasks to complete, even if some fail
+        //        var tasks = new List<Task>
+        //{
+        //    fakeStoreProductsTask,
+        //    dummyJsonProductsTask,
+        //    //ebayResponseTask
+        //};
+
+        //        await Task.WhenAll(tasks);
+
+        //        // Collect successful results
+        //        try
+        //        {
+        //            products.AddRange(await fakeStoreProductsTask);
+        //        }
+        //        catch (Exception ex)
+        //        {
+        //            _logger.LogError(
+        //                ex,
+        //                "Failed to fetch products from FakeStore: {ErrorMessage}",
+        //                ex.Message
+        //            );
+        //        }
+
+        //        try
+        //        {
+        //            products.AddRange(await dummyJsonProductsTask);
+        //        }
+        //        catch (Exception ex)
+        //        {
+        //            _logger.LogError(
+        //                ex,
+        //                "Failed to fetch products from DummyJson: {ErrorMessage}",
+        //                ex.Message
+        //            );
+        //        }
+
+        //        try
+        //        {
+        //            var ebayResponse = await ebayResponseTask;
+        //            products.AddRange(ebayResponse.MerchandisedProducts);
+        //        }
+        //        catch (Exception ex)
+        //        {
+        //            _logger.LogError(
+        //                ex,
+        //                "Failed to fetch products from eBay: {ErrorMessage}",
+        //                ex.Message
+        //            );
+        //        }
+        //    }
+        //    catch (Exception ex)
+        //    {
+        //        // Catch any unexpected global errors
+        //        _logger.LogCritical(
+        //            ex,
+        //            "Unexpected error in product fetching: {ErrorMessage}",
+        //            ex.Message
+        //        );
+        //    }
+
+        //    return products;
+        //}
 
         private async Task<List<Product>> FetchProductsFromFakeStoreVendorApi()
         {
-            using var httpClient = new HttpClient();
+            var httpClient = _httpClientFactory.CreateClient();
 
             var apiUrl = _configuration["ExternalApis:FakeStoreApiUrl"];
             var usdToKesRate = decimal.Parse(_configuration["CurrencySettings:UsdToKesRate"]);
@@ -129,7 +225,7 @@ namespace EcommerceMiddleware.Controllers.ProductsController
 
         private async Task<List<Product>> FetchProductsFromDummyJsonApi()
         {
-            using var httpClient = new HttpClient();
+            var httpClient = _httpClientFactory.CreateClient();
             var apiUrl = _configuration["ExternalApis:DummyJsonApiUrl"];
             var usdToKesRate = decimal.Parse(_configuration["CurrencySettings:UsdToKesRate"]);
 
@@ -227,7 +323,7 @@ namespace EcommerceMiddleware.Controllers.ProductsController
 
         private async Task<ProductResponse> FetchProductsFromEbay()
         {
-            using var httpClient = new HttpClient();
+            var httpClient = _httpClientFactory.CreateClient();
             var apiUrl = _configuration["ExternalApis:EbayApiUrl"];
             var usdToKesRate = decimal.Parse(_configuration["CurrencySettings:UsdToKesRate"]);
             var ebayToken = _configuration["ExternalApis:EbayToken"];
@@ -298,32 +394,34 @@ namespace EcommerceMiddleware.Controllers.ProductsController
         }
 
 
-        //private async Task<List<Product>> FetchProductsFromDummyJsonVendorApi()
-        //{
-        //    using var httpClient = new HttpClient();
-        //    var apiUrl = _configuration["ExternalApis:DummyJsonApiUrl"];
-        //    var usdToKesRate = decimal.Parse(_configuration["CurrencySettings:UsdToKesRate"]);
-
-        //    var response = await httpClient.GetStringAsync(apiUrl);
-        //    var productsFromApi = JsonSerializer.Deserialize<Dictionary<string, List<dynamic>>>(response);
-
-        //    return productsFromApi["products"].Select(apiProduct => new Product
-        //    {
-        //        ProductId = apiProduct.GetProperty("id").GetInt32().ToString(),
-        //        Name = apiProduct.GetProperty("title").GetString(),
-        //        Description = apiProduct.GetProperty("description").GetString(),
-        //        Price = apiProduct.GetProperty("price").GetDecimal() * usdToKesRate,
-        //        Category = apiProduct.GetProperty("category").GetString(),
-        //        ImageUrl = apiProduct.GetProperty("thumbnail").GetString(),
-        //        Rating = apiProduct.GetProperty("rating").GetDouble(),
-        //        RatingCount = apiProduct.GetProperty("reviews").GetArrayLength(),
-        //        DataSource = "DummyJson"
-        //    }).ToList();
-        //}
-
-
+        
     }
 }
+
+
+//private async Task<List<Product>> FetchProductsFromDummyJsonVendorApi()
+//{
+//    using var httpClient = new HttpClient();
+//    var apiUrl = _configuration["ExternalApis:DummyJsonApiUrl"];
+//    var usdToKesRate = decimal.Parse(_configuration["CurrencySettings:UsdToKesRate"]);
+
+//    var response = await httpClient.GetStringAsync(apiUrl);
+//    var productsFromApi = JsonSerializer.Deserialize<Dictionary<string, List<dynamic>>>(response);
+
+//    return productsFromApi["products"].Select(apiProduct => new Product
+//    {
+//        ProductId = apiProduct.GetProperty("id").GetInt32().ToString(),
+//        Name = apiProduct.GetProperty("title").GetString(),
+//        Description = apiProduct.GetProperty("description").GetString(),
+//        Price = apiProduct.GetProperty("price").GetDecimal() * usdToKesRate,
+//        Category = apiProduct.GetProperty("category").GetString(),
+//        ImageUrl = apiProduct.GetProperty("thumbnail").GetString(),
+//        Rating = apiProduct.GetProperty("rating").GetDouble(),
+//        RatingCount = apiProduct.GetProperty("reviews").GetArrayLength(),
+//        DataSource = "DummyJson"
+//    }).ToList();
+//}
+
 
 
 

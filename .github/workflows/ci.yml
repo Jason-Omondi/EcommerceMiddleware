@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [master, main]
+  push:
+    branches: [master, main]
+
+permissions:
+  contents: read
+
+jobs:
+  # Required check: only feat/* and hotfix/* branches may be merged into the protected branch.
+  branch-name:
+    name: branch-name
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce feat/* or hotfix/* source branch
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          case "$HEAD_REF" in
+            feat/?*|hotfix/?*) echo "OK: '$HEAD_REF' may be merged." ;;
+            *) echo "::error::Pull requests into the protected branch must come from feat/<name> or hotfix/<name> (got '$HEAD_REF')."; exit 1 ;;
+          esac
+
+  # Required check: the API must build and have no known-vulnerable NuGet packages.
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore EcommerceMiddleware.csproj
+
+      - name: Build
+        run: dotnet build EcommerceMiddleware.csproj --no-restore --configuration Release
+
+      - name: Fail on vulnerable NuGet packages
+        run: |
+          out=$(dotnet list EcommerceMiddleware.csproj package --vulnerable --include-transitive 2>&1)
+          echo "$out"
+          if echo "$out" | grep -q "has the following vulnerable packages"; then
+            echo "::error::Vulnerable NuGet packages found"
+            exit 1
+          fi

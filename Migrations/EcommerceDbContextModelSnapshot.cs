@@ -401,7 +401,6 @@ namespace EcommerceMiddleware.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<string>("ProfilePhoto")
-                        .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<string>("Role")

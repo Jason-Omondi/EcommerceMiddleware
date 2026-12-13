@@ -25,10 +25,10 @@ namespace EcommerceMiddleware.Config
             public int status { get; set; }
             public string message { get; set; }
             public bool res { get; set; }
-            public string return_token { get; set; }
-            public object data { get; set; }
+            public string? return_token { get; set; }
+            public object? data { get; set; }
 
-            public DefaultResponse(int status, string message, string return_token, object data = null, bool res = false)
+            public DefaultResponse(int status, string message, string? return_token, object? data = null, bool res = false)
             {
                 this.status = status;
                 this.message = message;

@@ -1,0 +1,24 @@
+# Shop API site. Copied to /opt/nexus/caddy/sites/ on the server (needs the shared Caddyfile snippets).
+{$SHOP_DOMAIN} {
+	import security_headers
+	import block_internal
+	import json_logs
+
+	# JSON API only: nothing may be framed, scripted or embedded from here.
+	header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+
+	# Compress only the public catalog (no secrets in it). Auth responses carry tokens, so they are
+	# left uncompressed (BREACH). Gzip shrinks the catalog from ~65 KB to ~12 KB.
+	@catalog path /api/Products /api/Products/*
+	encode @catalog zstd gzip
+
+	request_body {
+		max_size 4MB
+	}
+
+	reverse_proxy shop:8080 {
+		health_uri /alive
+		health_interval 15s
+		health_timeout 3s
+	}
+}

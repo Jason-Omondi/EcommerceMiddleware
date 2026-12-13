@@ -1,0 +1,14 @@
+**/bin/
+**/obj/
+**/.vs/
+**/*.user
+.git/
+.github/
+.config/
+deploy/
+tests/
+Uploads/
+**/appsettings.Development.json
+**/secrets/
+*.md
+*.http

@@ -362,4 +362,10 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 
-appsettings.json
+# appsettings.json is tracked again: it holds no secrets (those come from user-secrets / Docker secrets).
+
+# Never commit secrets or local env files
+.env
+**/secrets/
+*.key
+Uploads/

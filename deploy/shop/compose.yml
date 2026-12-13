@@ -1,0 +1,51 @@
+# Shop API container. Runs on the shared platform from the ESS-Portal repo (deploy/platform):
+# start that first, it provides Caddy, PostgreSQL and the nexus-edge / nexus-data networks.
+#   sudo /opt/nexus/bin/deploy.sh shop <commit-sha>
+name: nexus-shop
+
+services:
+  shop:
+    image: ghcr.io/jason-omondi/ecommerce-middleware:${SHOP_IMAGE_TAG:-latest}
+    container_name: shop
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ReverseProxy__Enabled: "true"
+      ReverseProxy__KnownNetworks__0: 172.30.0.0/24   # only Caddy may set X-Forwarded-For
+      # Browser front-ends allowed to call the API, e.g. https://shop.example.co.ke
+      Cors__AllowedOrigins__0: ${SHOP_FRONTEND_ORIGIN:-}
+    secrets:
+      - source: shop_ConnectionStrings__DefaultConnection
+        target: ConnectionStrings__DefaultConnection
+      - source: shop_JwtSettings__SecretKey
+        target: JwtSettings__SecretKey
+    volumes:
+      - shop-keys:/keys
+      - shop-uploads:/uploads
+    networks: [edge, data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    pids_limit: 200
+
+networks:
+  edge:
+    name: nexus-edge
+    external: true
+  data:
+    name: nexus-data
+    external: true
+
+volumes:
+  shop-keys:
+    name: nexus-shop-keys
+  shop-uploads:
+    name: nexus-shop-uploads
+
+secrets:
+  shop_ConnectionStrings__DefaultConnection:
+    file: /opt/nexus/secrets/shop_ConnectionStrings__DefaultConnection
+  shop_JwtSettings__SecretKey:
+    file: /opt/nexus/secrets/shop_JwtSettings__SecretKey

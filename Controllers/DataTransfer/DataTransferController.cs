@@ -402,9 +402,12 @@ namespace EcommerceMiddleware.Controllers.DataTransfer
         }
 
         //functions
-        private static string UploadsPath => Path.Combine(Directory.GetCurrentDirectory(), "Uploads");
+        // A writable volume in production (the container's root filesystem is read-only).
+        private string UploadsPath => _configuration["Storage:UploadsPath"] is { Length: > 0 } configured
+            ? configured
+            : Path.Combine(Directory.GetCurrentDirectory(), "Uploads");
 
-        private static void DeleteUpload(string fileName)
+        private void DeleteUpload(string fileName)
         {
             if (string.IsNullOrEmpty(fileName)) return;
             var path = Path.Combine(UploadsPath, Path.GetFileName(fileName));
